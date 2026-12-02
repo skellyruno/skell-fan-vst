@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "repository": "skellyruno/skell-fan-vst",
+  "quick4_commit": "e805e0724ac71ddf58d048eaf4817a8f5660dc99",
+  "inspected_commit": "b73e3602d19cab1480974bca0f3630961178890e",
+  "inspected_cmake_blob": "0738257c459754e7ca1179c2cae8aaa642cf3f3f",
+  "mode": "legacy-router",
+  "profile": "skell-fan-vst",
+  "target": "SkellFanQuick4",
+  "option": "SKELLFAN_BUILD_UI_QUICK4",
+  "juce_tag": "8.0.12",
+  "verification": "preflight-only; native exact-revision checks required"
+}
