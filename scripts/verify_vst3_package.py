@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import struct
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from typing import Any
 PRODUCT = "SkellFan"
 VENDOR = "Skell Audio"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
+SHA_RE = re.compile(r"[0-9a-f]{40}")
 CID_RE = re.compile(r"^[0-9A-Fa-f]{32}$")
 
 
@@ -178,11 +180,26 @@ def verify_bundle(bundle: Path) -> dict[str, Any]:
     }
 
 
+def verify_checkout(source_commit: str) -> str:
+    if not SHA_RE.fullmatch(source_commit):
+        raise PackageError("Expected a full lowercase Git source SHA")
+    checked = subprocess.run(["git", "rev-parse", "--verify", "HEAD"],
+                             capture_output=True, text=True, check=False)
+    actual = checked.stdout.strip()
+    if checked.returncode != 0 or not SHA_RE.fullmatch(actual):
+        raise PackageError("Could not resolve the actual CI checkout HEAD")
+    if actual != source_commit:
+        raise PackageError(f"CI checkout mismatch: expected {source_commit}, got {actual}")
+    return actual
+
+
 def write_provenance(bundle: Path, manifest_path: Path, source_commit: str,
                      ci_commit: str, run_id: str) -> dict[str, Any]:
+    if not SHA_RE.fullmatch(source_commit) or source_commit != ci_commit:
+        raise PackageError("Source and measured CI checkout must be the same full Git SHA")
+    if not run_id.isascii() or not run_id.isdecimal():
+        raise PackageError("A numeric workflow run ID is required")
     result = verify_bundle(bundle)
-    if not source_commit or not ci_commit or not run_id:
-        raise PackageError("Source commit, CI checkout commit and run ID are required")
     manifest = {
         "schema_version": 1,
         "product": PRODUCT,
@@ -238,19 +255,22 @@ def write_provenance(bundle: Path, manifest_path: Path, source_commit: str,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--bundle", type=Path)
+    mode.add_argument("--check-checkout", action="store_true")
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--source-commit", default="")
-    parser.add_argument("--ci-commit", default="")
     parser.add_argument("--run-id", default="")
     parser.add_argument("--pluginval-passed", action="store_true")
     args = parser.parse_args(argv)
     try:
-        if args.manifest:
+        if args.check_checkout:
+            print(f"PASS: exact CI checkout {verify_checkout(args.source_commit)}")
+        elif args.manifest:
             if not args.pluginval_passed:
                 raise PackageError("Refusing provenance until exact staged bundle passes pluginval")
             manifest = write_provenance(args.bundle, args.manifest, args.source_commit,
-                                        args.ci_commit, args.run_id)
+                                        verify_checkout(args.source_commit), args.run_id)
             print(f"PASS: {PRODUCT} {manifest['version']} VST3; pluginval 5; provenance written")
         else:
             result = verify_bundle(args.bundle)
