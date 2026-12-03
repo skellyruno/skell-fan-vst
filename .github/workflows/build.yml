@@ -20,6 +20,10 @@ jobs:
       SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+      - name: Verify exact source checkout before building
+        run: python scripts/verify_vst3_package.py --check-checkout --source-commit "$env:SOURCE_COMMIT"
       - name: Source consistency checks
         run: python tests/test_source.py
       - name: Test fail-closed VST3 package verifier
@@ -31,6 +35,7 @@ jobs:
       - name: DSP and portable regression tests
         run: ctest --test-dir build -C Release --output-on-failure -V
       - uses: actions/upload-artifact@v6
+        if: ${{ github.event.repository.private == true }}
         with:
           name: SkellFan-UI-Snapshots
           path: build/SkellFan-ui-*.png
@@ -82,7 +87,7 @@ jobs:
           Copy-Item -LiteralPath docs/INSTALL_PREVIEW.md -Destination package/INSTALL_PREVIEW.md
       - name: Write release provenance after all validation gates
         shell: pwsh
-        run: python scripts/verify_vst3_package.py --bundle package/SkellFan.vst3 --manifest package/build-info.json --source-commit "$env:SOURCE_COMMIT" --ci-commit "$env:GITHUB_SHA" --run-id "$env:GITHUB_RUN_ID" --pluginval-passed
+        run: python scripts/verify_vst3_package.py --bundle package/SkellFan.vst3 --manifest package/build-info.json --source-commit "$env:SOURCE_COMMIT" --run-id "$env:GITHUB_RUN_ID" --pluginval-passed
       - name: Add installer and guide hashes
         shell: pwsh
         run: |
@@ -95,6 +100,7 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File tests/Test-SkellFanPreviewInstaller.ps1 -PackageRoot package
       - uses: actions/upload-artifact@v6
+        if: ${{ github.event.repository.private == true }}
         with:
           retention-days: 14
           name: SkellFan-Windows-VST3

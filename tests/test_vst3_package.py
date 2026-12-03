@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -138,12 +139,61 @@ class BundleTests(unittest.TestCase):
                                         str(Path(temp) / "build-info.json")])
             self.assertEqual(result, 1)
 
+    def test_provenance_rejects_mismatch_without_writing_package_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bundle, _ = self.make_bundle(root)
+            for source, checkout, run_id in [
+                ("a" * 40, "b" * 40, "12345"),
+                ("HEAD", "HEAD", "12345"),
+                ("a" * 40, "a" * 40, "main"),
+            ]:
+                with self.subTest(source=source, checkout=checkout, run_id=run_id):
+                    with self.assertRaises(verifier.PackageError):
+                        verifier.write_provenance(bundle, root / "build-info.json",
+                                                  source, checkout, run_id)
+                    self.assertFalse((root / "build-info.json").exists())
+                    self.assertFalse((root / "SHA256SUMS.txt").exists())
+
+    def test_checkout_and_manifest_verify_real_git_head(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+            git("init", "-q")
+            git("-c", "user.name=SkellFan Tests", "-c", "user.email=test@example.invalid",
+                "commit", "-q", "--allow-empty", "-m", "first")
+            prior = git("rev-parse", "HEAD")
+            git("-c", "user.name=SkellFan Tests", "-c", "user.email=test@example.invalid",
+                "commit", "-q", "--allow-empty", "-m", "second")
+            current = git("rev-parse", "HEAD")
+            script = ROOT / "scripts/verify_vst3_package.py"
+            def run(*args):
+                return subprocess.run([sys.executable, str(script), *args], cwd=root,
+                                      text=True, capture_output=True, check=False)
+            check = run("--check-checkout", "--source-commit", current)
+            self.assertEqual(check.returncode, 0, check.stderr)
+            self.assertIn(current, check.stdout)
+            self.assertIn("checkout mismatch", run("--check-checkout", "--source-commit", prior).stderr)
+            self.assertIn("full lowercase Git source SHA",
+                          run("--check-checkout", "--source-commit", "HEAD").stderr)
+            bundle, _ = self.make_bundle(root)
+            manifest = root / "build-info.json"
+            for source, expected in [(prior, 1), (current, 0)]:
+                process = run("--bundle", str(bundle), "--manifest", str(manifest),
+                              "--source-commit", source, "--run-id", "12345", "--pluginval-passed")
+                self.assertEqual(process.returncode, expected, process.stderr)
+                self.assertEqual(manifest.exists(), expected == 0)
+            evidence = json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertEqual(evidence["ci_checkout_commit"], current)
+
     def test_provenance_writes_hashes_and_preview_status(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             bundle, _ = self.make_bundle(root)
             manifest = verifier.write_provenance(bundle, root / "build-info.json",
-                                                  "a" * 40, "b" * 40, "12345")
+                                                  "a" * 40, "a" * 40, "12345")
+            self.assertEqual(manifest["source_commit"], manifest["ci_checkout_commit"])
             self.assertEqual(manifest["release_status"], "preview-only")
             sums = (root / "SHA256SUMS.txt").read_text(encoding="ascii")
             self.assertIn(manifest["binary"]["sha256"], sums)

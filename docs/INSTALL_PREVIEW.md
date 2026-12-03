@@ -2,6 +2,10 @@
 
 This is a **private, unsigned Windows x64 VST3 preview**, not a public or commercial release. The ZIP includes the single **SkellFan.vst3** bundle, provenance, SHA256SUMS, this guide and the PowerShell 7 installer.
 
+CI builds the exact source commit and measures the checkout SHA again when
+writing the package manifest, after pluginval. CI artifact uploads are disabled
+in public repositories; a passing run there does not provide a preview download.
+
 Preview first:
 
 ~~~powershell
